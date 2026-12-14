@@ -1,5 +1,4 @@
-import axios from 'axios'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Layers,
@@ -8,177 +7,104 @@ import {
   UserCheck,
   Copy,
   UserMinus,
-  Clock3,
-  ChevronRight,
   X,
   FlaskConical,
   RotateCcw,
   RefreshCw,
   Unplug,
   ShieldCheck,
-  Inbox,
   CircleCheck,
   CircleAlert,
   LoaderCircle,
 } from 'lucide-react'
-import { fixture } from './fixture'
+import { CampaignDetails, CampaignQueue } from './CampaignQueue'
+import {
+  getHealth,
+  getCampaigns,
+  getCampaignDetails,
+  resetDemo,
+  sendWebhook,
+  getErrorMessage,
+} from './api'
 import './style.css'
 
-const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || '' })
+const metrics = [
+  { key: 'total', label: 'Total leads', Icon: Users, color: 'indigo' },
+  { key: 'eligible', label: 'Eligible leads', Icon: UserCheck, color: 'green' },
+  { key: 'duplicates', label: 'Duplicate leads', Icon: Copy, color: 'amber' },
+  { key: 'optedOut', label: 'Opted-out leads', Icon: UserMinus, color: 'rose' },
+]
 
-async function request(url, body, scenario) {
-  try {
-    const { data } = await api({
-      url,
-      method: body === undefined ? 'get' : 'post',
-      data: body,
-      headers: scenario ? { 'X-Demo': scenario } : {},
-    })
-    return data
-  } catch (error) {
-    if (!axios.isAxiosError(error) || !error.response) throw error
-    const { status, data } = error.response
-    throw new Error(status + ' · ' + (data?.error || error.message))
+function metricTotal(campaigns, key) {
+  let total = 0
+  for (const campaign of campaigns) {
+    total += campaign[key]
   }
+  return total
 }
 
-const metrics = [
-  ['total', 'Total leads', Users, 'indigo'],
-  ['eligible', 'Eligible leads', UserCheck, 'green'],
-  ['duplicates', 'Duplicate leads', Copy, 'amber'],
-  ['optedOut', 'Opted-out leads', UserMinus, 'rose'],
-]
-const date = (value) =>
-  new Date(value).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-const Pending = () => (
-  <span className="badge amber">
-    <Clock3 size={14} />
-    Pending Approval
-  </span>
-)
-
-function Details({ item, close }) {
-  const ref = useRef()
-  useEffect(() => {
-    ref.current.showModal()
-  }, [])
-  return (
-    <dialog
-      ref={ref}
-      onClose={close}
-      aria-label="Campaign details"
-      onClick={(e) => {
-        if (e.target === ref.current) ref.current.close()
-      }}
-    >
-      <div className="p-6">
-        <div className="flex justify-between items-center">
-          <h2>Campaign details</h2>
-          <button aria-label="Close details" className="plain" onClick={() => ref.current.close()}>
-            <X />
-          </button>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 my-4">
-          <strong>{item.campaign_number}</strong>
-          <code>{item.id}</code>
-          <Pending />
-        </div>
-        <p>
-          Created {date(item.created)} · {item.eligible} of {item.total} eligible · Not started
-        </p>
-        <div className="overflow-auto mt-6">
-          <table>
-            <thead>
-              <tr>
-                {['Customer', 'Mobile', 'Source', 'Eligibility', 'Exclusion reason'].map(
-                  (label) => (
-                    <th key={label}>{label}</th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {item.rows.map((row, i) => (
-                <tr key={i}>
-                  <td>{row.name}</td>
-                  <td>{row.mobile}</td>
-                  <td>{row.source}</td>
-                  <td>
-                    <span className={'badge ' + (row.reason ? 'neutral' : 'green')}>
-                      {row.reason ? 'Excluded' : 'Eligible'}
-                    </span>
-                  </td>
-                  <td>{row.reason || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </dialog>
-  )
+function webhookNotice({ result, campaign }) {
+  if (result === 'reused') {
+    return {
+      title: 'Campaign reused',
+      message: campaign.id + ' · Original ID retained. No duplicate added.',
+    }
+  }
+  return {
+    title: 'Campaign created',
+    message: campaign.id + ' · ' + campaign.eligible + ' eligible leads awaiting approval.',
+  }
 }
 
 function App() {
   const [demo, setDemo] = useState(false)
-  const [items, setItems] = useState([])
-  const [busy, setBusy] = useState('load')
+  const [campaigns, setCampaigns] = useState([])
+  const [busyAction, setBusyAction] = useState('load')
   const [notice, setNotice] = useState(null)
-  const [detail, setDetail] = useState(null)
+  const [selectedCampaign, setSelectedCampaign] = useState(null)
+
   useEffect(() => {
-    run('load')
+    runAction('load')
   }, [])
 
-  async function run(action, id) {
-    setBusy(action)
+  async function runAction(action, id) {
+    setBusyAction(action)
     setNotice(null)
     try {
-      if (action === 'load') {
-        const health = await request('/api/health')
-        setDemo(health.demo)
-      }
       if (action === 'details') {
-        setDetail(await request('/api/campaigns/' + id))
+        setSelectedCampaign(await getCampaignDetails(id))
         return
       }
-      if (action === 'reset') {
-        await request('/api/demo/reset', {})
+
+      if (action === 'load') {
+        const health = await getHealth()
+        setDemo(health.demo)
+      } else if (action === 'reset') {
+        await resetDemo()
         setNotice({ title: 'Demo reset', message: 'The review queue is empty.' })
-      } else if (action !== 'load') {
-        const isolated = ['fail', 'retry'].includes(action)
-        const data = await request('/api/webhook/leads', fixture(isolated), isolated ? action : '')
-        const reused = data.result === 'reused'
-        setNotice({
-          title: reused ? 'Campaign reused' : 'Campaign created',
-          message:
-            data.campaign.id +
-            (reused
-              ? ' · Original ID retained. No duplicate added.'
-              : ' · ' + data.campaign.eligible + ' eligible leads awaiting approval.'),
-        })
+      } else {
+        const response = await sendWebhook(action)
+        setNotice(webhookNotice(response))
       }
-      setItems(await request('/api/campaigns'))
+
+      setCampaigns(await getCampaigns())
     } catch (error) {
+     
+      const retryAction = action === 'fail' ? 'retry' : action
       setNotice({
         title: 'Request failed',
-        message: error.message,
-        retry: () => run(action === 'fail' ? 'retry' : action, id),
+        message: getErrorMessage(error),
+        retry: () => runAction(retryAction, id),
       })
     } finally {
-      setBusy('')
+      setBusyAction('')
     }
   }
 
-  function control(action, Icon, label, style = '') {
+  function actionButton(action, Icon, label, style = '') {
     return (
-      <button disabled={!!busy} className={style} onClick={() => run(action)}>
-        {busy === action ? <LoaderCircle className="animate-spin" /> : <Icon />}
+      <button disabled={!!busyAction} className={style} onClick={() => runAction(action)}>
+        {busyAction === action ? <LoaderCircle className="animate-spin" /> : <Icon />}
         {label}
       </button>
     )
@@ -204,19 +130,17 @@ function App() {
             <h1>Campaign Review Queue</h1>
             <p>Review incoming leads and campaigns awaiting approval.</p>
           </div>
-          {control('simulate', Webhook, 'Simulate Webhook', 'primary')}
+          {actionButton('simulate', Webhook, 'Simulate Webhook', 'primary')}
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
-          {metrics.map(([key, label, Icon, color]) => (
+          {metrics.map(({ key, label, Icon, color }) => (
             <section className="metric" key={key}>
               <span className={'icon ' + color}>
                 <Icon size={22} />
               </span>
               <div>
                 {label}
-                <strong>
-                  {busy === 'load' ? '…' : items.reduce((sum, row) => sum + row[key], 0)}
-                </strong>
+                <strong>{busyAction === 'load' ? '…' : metricTotal(campaigns, key)}</strong>
               </div>
             </section>
           ))}
@@ -228,7 +152,7 @@ function App() {
               <strong>{notice.title}</strong> {notice.message}
             </div>
             {notice.retry && (
-              <button disabled={!!busy} onClick={notice.retry}>
+              <button disabled={!!busyAction} onClick={notice.retry}>
                 <RefreshCw />
                 Retry
               </button>
@@ -238,79 +162,29 @@ function App() {
             </button>
           </div>
         )}
-        <section className="queue">
-          <h2>
-            Campaigns <span className="badge neutral">{items.length}</span>
-          </h2>
-          <div className="overflow-auto">
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    'Campaign ID',
-                    'Campaign number',
-                    'Eligible leads',
-                    'Created',
-                    'Status',
-                    'Actions',
-                  ].map((label) => (
-                    <th key={label}>{label}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <code>{item.id}</code>
-                      {item.scope === 'retry' && <p>Retry demo</p>}
-                    </td>
-                    <td>{item.campaign_number}</td>
-                    <td>{item.eligible}</td>
-                    <td>{date(item.created)}</td>
-                    <td>
-                      <Pending />
-                    </td>
-                    <td>
-                      <button
-                        disabled={!!busy}
-                        className="plain link"
-                        onClick={() => run('details', item.id)}
-                      >
-                        View Details <ChevronRight />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!items.length && (
-            <div className="empty">
-              <span className="icon indigo">
-                <Inbox size={26} />
-              </span>
-              <strong>{busy ? 'Loading queue…' : 'No campaigns yet'}</strong>
-              <p>Simulate a webhook to review your first batch of leads.</p>
-            </div>
-          )}
-        </section>
+        <CampaignQueue
+          campaigns={campaigns}
+          busyAction={busyAction}
+          onViewDetails={(id) => runAction('details', id)}
+        />
         <section className="controls">
           <h2>
             <FlaskConical size={20} color="#584bdf" />
             Demo controls
           </h2>
           <div className="flex flex-wrap gap-3">
-            {control('replay', RefreshCw, 'Replay Same Webhook')}
-            {demo && control('fail', Unplug, 'Simulate API Failure', 'danger')}
-            {demo && control('reset', RotateCcw, 'Reset Demo', 'sm:ml-auto')}
+            {actionButton('replay', RefreshCw, 'Replay Same Webhook')}
+            {demo && actionButton('fail', Unplug, 'Simulate API Failure', 'danger')}
+            {demo && actionButton('reset', RotateCcw, 'Reset Demo', 'sm:ml-auto')}
           </div>
         </section>
         <footer>
           <ShieldCheck size={16} />
           Synthetic data only. No live calls or campaigns.
         </footer>
-        {detail && <Details item={detail} close={() => setDetail(null)} />}
+        {selectedCampaign && (
+          <CampaignDetails campaign={selectedCampaign} close={() => setSelectedCampaign(null)} />
+        )}
       </main>
     </>
   )

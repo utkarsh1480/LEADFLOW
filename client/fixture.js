@@ -3,20 +3,19 @@ const sample = [
   ['Maya Chen', '02', 'Product demo'],
   ['Noah Wilson', '03', 'Newsletter', true],
   ['Olivia Davis', '04', 'Contact form'],
-  ['Aarav Mehta', '01', 'Newsletter'],
+  ['Aarav Mehta', '01', 'Newsletter', false, '(202) 555-01'],
   ['Priya Shah', '05', 'Product demo'],
   ['Ethan Brooks', '06', 'Contact form'],
   ['Maya Chen', '02', 'Newsletter', true],
   ['Zoe Patel', '07', 'Newsletter'],
   ['Liam Carter', '08', 'Product demo'],
 ]
+
 export function fixture(failure = false) {
-  return {
-    leads: sample.map(([name, suffix, source, optedOut = false], i) => ({
-      name,
-      source,
-      optedOut,
-      mobile: (i === 4 ? '(202) 555-01' : '+120255501') + (failure ? Number(suffix) + 20 : suffix),
-    })),
+  const leads = []
+  for (const [name, suffix, source, optedOut = false, prefix = '+120255501'] of sample) {
+    const lastTwoDigits = failure ? Number(suffix) + 20 : suffix
+    leads.push({ name, source, optedOut, mobile: prefix + lastTwoDigits })
   }
+  return { leads }
 }
