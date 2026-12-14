@@ -24,9 +24,11 @@ import {
 import { fixture } from './fixture'
 import './style.css'
 
+const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || '' })
+
 async function request(url, body, scenario) {
   try {
-    const { data } = await axios({
+    const { data } = await api({
       url,
       method: body === undefined ? 'get' : 'post',
       data: body,
@@ -124,6 +126,7 @@ function Details({ item, close }) {
 }
 
 function App() {
+  const [demo, setDemo] = useState(false)
   const [items, setItems] = useState([])
   const [busy, setBusy] = useState('load')
   const [notice, setNotice] = useState(null)
@@ -136,6 +139,10 @@ function App() {
     setBusy(action)
     setNotice(null)
     try {
+      if (action === 'load') {
+        const health = await request('/api/health')
+        setDemo(health.demo)
+      }
       if (action === 'details') {
         setDetail(await request('/api/campaigns/' + id))
         return
@@ -184,7 +191,7 @@ function App() {
             <Layers size={23} strokeWidth={2.4} />
           </span>
           <b>LeadFlow</b>
-          <span className="badge indigo ml-3">Local Demo</span>
+          <span className="badge indigo ml-3">{demo ? 'Local Demo' : 'Demo'}</span>
           <span className="connection ml-auto">
             <i />
             Mock integration
@@ -295,8 +302,8 @@ function App() {
           </h2>
           <div className="flex flex-wrap gap-3">
             {control('replay', RefreshCw, 'Replay Same Webhook')}
-            {control('fail', Unplug, 'Simulate API Failure', 'danger')}
-            {control('reset', RotateCcw, 'Reset Demo', 'sm:ml-auto')}
+            {demo && control('fail', Unplug, 'Simulate API Failure', 'danger')}
+            {demo && control('reset', RotateCcw, 'Reset Demo', 'sm:ml-auto')}
           </div>
         </section>
         <footer>

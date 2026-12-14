@@ -14,7 +14,19 @@ npm run dev
 Open http://127.0.0.1:5173. Concurrently starts Vite and Express on loopback. Vite proxies both API prefixes to port 3001. Stop both with Ctrl+C. Node may print an experimental SQLite warning. Restart the dev command after changing server code.
 
 - `npm test` runs the Node test suite with isolated databases.
-- `npm run build` generates the production frontend in `client/dist`. The build needs a server proxy for API requests.
+- `npm run build` generates the production frontend in `client/dist`. Axios uses VITE_API_URL when set and same-origin routes otherwise.
+
+## Optional hosted demo
+
+Use the repository root on both platforms. Leave Root Directory blank. Use Node 24 and replace the example domains with your actual HTTPS origins.
+
+1. Create a Render Node web service. Set Build Command to `npm ci`, Start Command to `npm start`, and Health Check Path to `/api/health`. Render supplies PORT. Set `NODE_ENV=production`.
+2. For durable SQLite, attach a [Render persistent disk](https://render.com/docs/disks) at `/var/data` and set `SQLITE_PATH=/var/data/leadflow.sqlite`. The mount must exist before startup. Without a disk, omit SQLITE_PATH and expect data loss on redeploy or restart.
+3. In Vercel, set `VITE_API_URL=https://your-service.onrender.com` before building. Leave off the /api suffix. The root vercel.json sets `npm run build` and `client/dist`. Redeploy after changing the variable.
+4. Set Render's `CLIENT_URL=https://your-project.vercel.app` to the exact production browser origin and restart the service. Preview domains need their own matching configuration. Check the backend's `/api/health` for `{"ok":true,"demo":false}`.
+5. Use **Simulate Webhook**, **View Details** and **Replay Same Webhook**. Reset and failure simulation are development-only. All visitors share the same pending campaign. Keep access limited to reviewers.
+
+Local development needs no environment file. If you change backend code, restart the local server before refreshing the frontend.
 
 ## Architecture
 
@@ -67,4 +79,4 @@ Outside production, send `X-Demo: fail` to force 503 or `X-Demo: retry` for the 
 - One row represents each normalized mobile. An opt-out wins, with the lexicographically first trimmed name breaking consent ties. Remaining rows count as duplicates. The three categories sum to the input size.
 - Eligible mobile/name pairs are sorted by mobile. SHA-256 covers the resulting JSON, fixed caller number and forced false start flag. Source, excluded rows and input order do not affect the key. A replay retains the first saved review details.
 - SQLite takes a write lock before lookup with BEGIN IMMEDIATE. A unique hash protects against duplicate insertion, and a partial unique index permits one pending campaign per queue. A new payload needs a reset because this demo has no approval workflow.
-- This is a single-machine exercise with no authentication. Use only synthetic data and keep the services on loopback.
+- There is no authentication. Use synthetic data only. Hosted visitors share one queue, and CORS does not block direct API clients.

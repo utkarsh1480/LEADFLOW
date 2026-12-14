@@ -130,3 +130,26 @@ test('another app instance reads persistent SQLite data', async (t) => {
     rmSync(dir, { recursive: true })
   }
 })
+
+test('production reports demo controls disabled and allows only the configured browser origin', async t => {
+  const origin = 'https://example.vercel.app'
+  const app = createApp(':memory:', false, origin)
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.close()
+    app.locals.db.close()
+  })
+  const base = 'http://127.0.0.1:' + server.address().port
+  const health = await fetch(base + '/api/health', { headers: { origin } })
+  assert.equal(health.headers.get('access-control-allow-origin'), origin)
+  assert.deepEqual(await health.json(), { ok: true, demo: false })
+  const preflight = await fetch(base + hook, {
+    method: 'OPTIONS',
+    headers: { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' },
+  })
+  assert.equal(preflight.status, 204)
+  assert.equal(preflight.headers.get('access-control-allow-origin'), origin)
+  const other = await fetch(base + list, { headers: { origin: 'https://other.example' } })
+  assert.equal(other.headers.get('access-control-allow-origin'), null)
+})

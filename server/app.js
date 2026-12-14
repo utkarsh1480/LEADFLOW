@@ -1,9 +1,10 @@
+import cors from 'cors'
 import express from 'express'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { campaign, processLeads, webhook } from './process.js'
 
-export function createApp(path = ':memory:', demo = false) {
+export function createApp(path = ':memory:', demo = false, clientOrigin) {
   const app = express()
   const db = new DatabaseSync(path)
   app.locals.db = db
@@ -17,7 +18,14 @@ export function createApp(path = ':memory:', demo = false) {
   const fields =
     'id,campaign_number,total,eligible,duplicates,optedOut,status,started,created,scope'
   const summary = (row) => ({ ...row, started: false })
+  if (clientOrigin) {
+    app.use(cors({ origin: [clientOrigin], methods: ['GET', 'POST'] }))
+  }
   app.use(express.json())
+  app.get('/api/health', (req, res) => {
+    db.prepare('SELECT 1 FROM campaigns LIMIT 1').get()
+    res.json({ ok: true, demo })
+  })
   app.get('/api/campaigns', (req, res) => {
     res.json(
       db
@@ -57,7 +65,7 @@ export function createApp(path = ':memory:', demo = false) {
       if (db.prepare("SELECT 1 FROM campaigns WHERE scope=? AND status='pending'").get(scope)) {
         return [
           409,
-          { error: 'A different campaign is pending approval. Reset the demo to replace it.' },
+          { error: 'A different campaign is pending approval.' },
         ]
       }
       const id = 'cmp_' + randomUUID().replaceAll('-', '').slice(0, 12)
