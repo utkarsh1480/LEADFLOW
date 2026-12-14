@@ -1,0 +1,6 @@
+node_modules/
+client/dist/
+*.sqlite*
+work/
+outputs/
+.DS_Store
